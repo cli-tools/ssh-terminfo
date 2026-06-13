@@ -1,0 +1,89 @@
+#!/bin/sh
+
+# Sync the active local terminfo entry to a remote user's ~/.terminfo.
+# Intended for OpenSSH LocalCommand: ssh-terminfo '%n' '%p' '%r'
+
+warn() {
+	printf 'ssh-terminfo: %s\n' "$*" >&2
+}
+
+case $# in
+	3) ;;
+	*) exit 0 ;;
+esac
+
+host=$1
+port=$2
+user=$3
+term=${TERM-}
+
+[ -t 2 ] || exit 0
+
+case $term in
+	''|dumb) exit 0 ;;
+	*[!A-Za-z0-9._+-]*)
+		warn "skipping suspicious TERM: $term"
+		exit 0
+		;;
+esac
+
+case $host in
+	'') exit 0 ;;
+esac
+
+case $port in
+	''|*[!0-9]*) port=22 ;;
+esac
+
+if ! command -v ssh >/dev/null 2>&1 || ! command -v infocmp >/dev/null 2>&1; then
+	exit 0
+fi
+
+src=$(infocmp -x "$term" 2>/dev/null) || exit 0
+src_hash=$(printf '%s\n' "$src" | cksum | awk '{print $1 " " $2}') || exit 0
+
+remote='
+term='"'"$term"'"'
+expected='"'"$src_hash"'"'
+
+warn() {
+	printf "%s\n" "$*" >&2
+}
+
+if ! command -v tic >/dev/null 2>&1; then
+	warn "remote tic not found"
+	exit 77
+fi
+
+if command -v infocmp >/dev/null 2>&1 && command -v cksum >/dev/null 2>&1 && command -v awk >/dev/null 2>&1; then
+	current=$(infocmp -x "$term" 2>/dev/null | cksum | awk '"'"'{print $1 " " $2}'"'"')
+	if [ "$current" = "$expected" ]; then
+		exit 0
+	fi
+fi
+
+mkdir -p "$HOME/.terminfo" || {
+	warn "could not create $HOME/.terminfo"
+	exit 77
+}
+
+tic -x -o "$HOME/.terminfo" - || {
+	warn "tic failed for TERM=$term"
+	exit 77
+}
+'
+
+if ! printf '%s\n' "$src" | ssh \
+	-o PermitLocalCommand=no \
+	-o ClearAllForwardings=yes \
+	-o RequestTTY=no \
+	-T \
+	-p "$port" \
+	-l "$user" \
+	"$host" \
+	"$remote"
+then
+	warn "could not sync TERM=$term to $user@$host:$port"
+fi
+
+exit 0
