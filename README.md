@@ -8,6 +8,32 @@ SSH forwards `TERM` when it allocates a pseudo-terminal, but it forwards only th
 
 If your local terminal sets `TERM=foot`, the remote shell also sees `TERM=foot`. That is correct because the remote programs are still talking to your local terminal emulator through SSH, but it breaks when the remote machine does not have a `foot` terminfo entry.
 
+## Before / After
+
+Before installing `ssh-terminfo`, connecting from a terminal such as `foot` to a machine without a matching terminfo entry can leave remote programs unable to look up terminal capabilities:
+
+```sh
+$ ssh old-host
+$ echo "$TERM"
+foot
+$ tput colors
+tput: unknown terminal "foot"
+```
+
+After installing `ssh-terminfo`, SSH still forwards the correct `TERM`, and the remote user also gets the matching terminfo entry automatically:
+
+```sh
+$ ssh old-host
+$ echo "$TERM"
+foot
+$ tput colors
+256
+$ infocmp -x "$TERM" >/dev/null && echo ok
+ok
+```
+
+Remote programs such as `vim`, `less`, `tmux`, and other terminal UIs can now look up the capabilities they need.
+
 ## How it works
 
 `ssh-terminfo` is meant to run from OpenSSH `LocalCommand`.
